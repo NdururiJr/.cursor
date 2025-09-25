@@ -1,0 +1,209 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CASHIER
+  MANAGER
+  DRIVER
+  ADMIN
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY_FOR_PICKUP
+  DISPATCHED
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CASH
+  MPESA_STK_PUSH
+  MPESA_C2B
+  MPESA_B2C
+}
+
+enum DeliveryStatus {
+  PENDING
+  ASSIGNED
+  PICKED_UP
+  IN_TRANSIT
+  DELIVERED
+  FAILED
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  phone     String?  @unique
+  name      String
+  role      UserRole
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  ordersAsCashier Order[] @relation("CashierOrders")
+  ordersAsDriver  Order[] @relation("DriverOrders")
+  deliveries      Delivery[]
+
+  @@map("users")
+}
+
+model Product {
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+  price       Decimal @db.Decimal(10, 2)
+  sku         String  @unique
+  barcode     String? @unique
+  category    String?
+  isActive    Boolean @default(true)
+  stock       Int     @default(0)
+  minStock    Int     @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  orderItems OrderItem[]
+
+  @@map("products")
+}
+
+model Order {
+  id          String      @id @default(cuid())
+  orderNumber String      @unique
+  status      OrderStatus @default(PENDING)
+  subtotal    Decimal     @db.Decimal(10, 2)
+  tax         Decimal     @db.Decimal(10, 2) @default(0)
+  total       Decimal     @db.Decimal(10, 2)
+  notes       String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  // Relations
+  cashierId String? @map("cashier_id")
+  cashier   User?   @relation("CashierOrders", fields: [cashierId], references: [id])
+  
+  driverId String? @map("driver_id")
+  driver   User?   @relation("DriverOrders", fields: [driverId], references: [id])
+
+  items     OrderItem[]
+  payments  Payment[]
+  delivery  Delivery?
+
+  @@map("orders")
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  quantity  Int
+  price     Decimal @db.Decimal(10, 2)
+  subtotal  Decimal @db.Decimal(10, 2)
+  createdAt DateTime @default(now())
+
+  // Relations
+  orderId   String  @map("order_id")
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  
+  productId String  @map("product_id")
+  product   Product @relation(fields: [productId], references: [id])
+
+  @@map("order_items")
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  amount          Decimal       @db.Decimal(10, 2)
+  method          PaymentMethod
+  status          PaymentStatus @default(PENDING)
+  reference       String?       @unique
+  mpesaReceipt    String?       @map("mpesa_receipt")
+  phoneNumber     String?       @map("phone_number")
+  transactionId   String?       @map("transaction_id")
+  callbackData    Json?         @map("callback_data")
+  processedAt     DateTime?     @map("processed_at")
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  // Relations
+  orderId String @map("order_id")
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("payments")
+}
+
+model Delivery {
+  id          String        @id @default(cuid())
+  status      DeliveryStatus @default(PENDING)
+  address     String
+  city        String
+  coordinates String? // JSON string of lat,lng
+  notes       String?
+  pickupTime  DateTime?     @map("pickup_time")
+  deliveredAt DateTime?     @map("delivered_at")
+  proofOfDelivery String?   @map("proof_of_delivery") // S3 URL
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  // Relations
+  orderId String @unique @map("order_id")
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  
+  driverId String? @map("driver_id")
+  driver   User?   @relation(fields: [driverId], references: [id])
+
+  @@map("deliveries")
+}
+
+model MpesaTransaction {
+  id                String    @id @default(cuid())
+  transactionType   String    @map("transaction_type") // STK_PUSH, C2B, B2C
+  amount            Decimal   @db.Decimal(10, 2)
+  phoneNumber       String    @map("phone_number")
+  accountReference  String?   @map("account_reference")
+  transactionDesc   String?   @map("transaction_desc")
+  merchantRequestId String?   @map("merchant_request_id")
+  checkoutRequestId String?   @map("checkout_request_id")
+  mpesaReceipt      String?   @map("mpesa_receipt")
+  transactionDate   DateTime? @map("transaction_date")
+  resultCode        Int?      @map("result_code")
+  resultDesc        String?   @map("result_desc")
+  callbackMetadata  Json?     @map("callback_metadata")
+  isReconciled      Boolean   @default(false) @map("is_reconciled")
+  reconciledAt      DateTime? @map("reconciled_at")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@map("mpesa_transactions")
+}
+
+model SystemLog {
+  id        String   @id @default(cuid())
+  level     String   // INFO, WARN, ERROR, DEBUG
+  message   String
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@map("system_logs")
+}
